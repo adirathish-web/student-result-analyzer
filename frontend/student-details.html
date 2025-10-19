@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Student Details - Student Result Analyzer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100">
+  <div class="max-w-5xl mx-auto p-6 space-y-6">
+    <header class="flex justify-between items-center">
+      <h1 class="text-2xl font-bold">Student Details</h1>
+      <div class="space-x-2">
+        <a href="./students.html" class="btn btn-secondary">Back</a>
+        <button id="toggleDark" class="btn btn-secondary">Toggle Dark</button>
+      </div>
+    </header>
+
+    <section id="info" class="card"></section>
+
+    <section class="card">
+      <h2 class="font-semibold mb-2">Semester-wise Marks</h2>
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Sem</th><th>Subject</th><th>S1</th><th>S2</th><th>End</th><th>Total</th><th>Grade</th><th>Attempts</th>
+          </tr>
+        </thead>
+        <tbody id="marksBody"></tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2 class="font-semibold mb-2">SGPA Trend</h2>
+      <canvas id="sgpaChart"></canvas>
+    </section>
+
+    <section class="card flex items-center gap-2">
+      <button id="downloadPdf" class="btn btn-primary">Download Report (PDF)</button>
+      <button id="shareLink" class="btn btn-secondary">Share Report Link</button>
+      <span id="badge" class="badge"></span>
+    </section>
+  </div>
+
+  <script type="module">
+    import { api, qs, initDarkMode, setDarkMode, renderLineChart } from './js/main.js';
+
+    initDarkMode();
+    qs('#toggleDark').addEventListener('click', () => setDarkMode(!(document.documentElement.classList.contains('dark'))));
+
+    const params = new URLSearchParams(location.search);
+    const id = params.get('id');
+
+    async function load(){
+      const s = await api(`/api/students/${id}`);
+      const marks = await api(`/api/marks/student/${id}`);
+
+      qs('#info').innerHTML = `
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+          <div><div class="text-sm">Roll No</div><div class="font-semibold">${s.rollNo}</div></div>
+          <div><div class="text-sm">Name</div><div class="font-semibold">${s.name}</div></div>
+          <div><div class="text-sm">Branch</div><div class="font-semibold">${s.branch}</div></div>
+          <div><div class="text-sm">CGPA</div><div class="font-semibold">${(s.cgpa||0).toFixed(2)}</div></div>
+          <div><div class="text-sm">Active Backlogs</div><div class="font-semibold">${s.totalBacklogs}</div></div>
+          <div><div class="text-sm">Cleared Backlogs</div><div class="font-semibold">${s.clearedBacklogs}</div></div>
+        </div>`;
+
+      const tbody = qs('#marksBody'); tbody.innerHTML='';
+      marks.forEach(m => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${m.semester}</td><td>${m.subjectName}</td><td>${m.series1||0}</td><td>${m.series2||0}</td><td>${m.endSem||0}</td><td>${m.total||0}</td><td>${m.grade||''}</td><td>${m.attempts||1}</td>`;
+        tbody.appendChild(tr);
+      });
+
+      const semToSgpa = new Map();
+      marks.forEach(m => { if(m.sgpa!=null){ semToSgpa.set(m.semester, (semToSgpa.get(m.semester)||[]).concat(m.sgpa)); }});
+      const labels = Array.from(semToSgpa.keys()).sort((a,b)=>a-b).map(s=>`Sem ${s}`);
+      const data = Array.from(semToSgpa.keys()).sort((a,b)=>a-b).map(k=>{
+        const arr = semToSgpa.get(k); return arr.reduce((a,b)=>a+b,0)/arr.length;
+      });
+      renderLineChart(qs('#sgpaChart'), labels, data, 'Avg SGPA');
+
+      const avgSgpa = data.length? (data.reduce((a,b)=>a+b,0)/data.length) : 0;
+      const trend = data.length>1? (data[data.length-1] - data[0]) : 0;
+      const badge = qs('#badge');
+      if (trend > 0.2) { badge.textContent='Improving'; badge.className='badge badge-green'; }
+      else if (trend < -0.2) { badge.textContent='Needs Improvement'; badge.className='badge badge-red'; }
+      else { badge.textContent='Consistent'; badge.className='badge badge-yellow'; }
+    }
+
+    qs('#downloadPdf').addEventListener('click', async ()=>{
+      const el = document.querySelector('body');
+      const blob = new Blob([el.innerText], {type:'text/plain'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href=url; a.download=`student-${id}.txt`; a.click(); URL.revokeObjectURL(url);
+    });
+
+    qs('#shareLink').addEventListener('click', ()=>{
+      const link = location.href;
+      navigator.clipboard.writeText(link);
+      alert('Link copied to clipboard');
+    });
+
+    load();
+  </script>
+</body>
+</html>

@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Students - Student Result Analyzer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100">
+  <div class="max-w-7xl mx-auto p-6 space-y-6">
+    <header class="flex justify-between items-center">
+      <h1 class="text-2xl font-bold">Students</h1>
+      <div class="space-x-2">
+        <a href="./index.html" class="btn btn-secondary">Dashboard</a>
+        <button id="toggleDark" class="btn btn-secondary">Toggle Dark</button>
+      </div>
+    </header>
+
+    <section class="card space-y-4">
+      <div class="grid grid-cols-2 md:grid-cols-6 gap-2">
+        <select id="branch" class="input">
+          <option value="">All Branches</option>
+          <option>CSE</option>
+          <option>ECE</option>
+          <option>ME</option>
+          <option>CE</option>
+          <option>EEE</option>
+        </select>
+        <input id="search" class="input" placeholder="Search name/roll/cgpa"/>
+        <div class="col-span-2 md:col-span-2 flex items-center space-x-2">
+          <label class="text-sm">Backlogs 0-64</label>
+          <input id="minBack" type="number" class="input" min="0" max="64" value="0"/>
+          <input id="maxBack" type="number" class="input" min="0" max="64" value="64"/>
+        </div>
+        <button id="apply" class="btn btn-primary">Apply</button>
+        <button id="exportCsv" class="btn btn-secondary">Export CSV</button>
+      </div>
+
+      <div class="flex justify-between">
+        <div class="space-x-2">
+          <button id="addStudentBtn" class="btn btn-primary">Add Student</button>
+          <label class="btn btn-secondary cursor-pointer">
+            Bulk Upload CSV
+            <input id="bulkFile" type="file" accept=".csv" class="hidden"/>
+          </label>
+          <a href="./ranklist.html" class="btn btn-secondary">Ranklist</a>
+        </div>
+        <div>
+          <span id="pageInfo" class="text-sm"></span>
+          <button id="prev" class="btn btn-secondary">Prev</button>
+          <button id="next" class="btn btn-secondary">Next</button>
+        </div>
+      </div>
+
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Roll No</th>
+            <th>Name</th>
+            <th>Branch</th>
+            <th>CGPA</th>
+            <th>Active Backlogs</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </section>
+  </div>
+
+  <script type="module">
+    import { api, qs, qsa, initDarkMode, setDarkMode, downloadBlob } from './js/main.js';
+
+    initDarkMode();
+    qs('#toggleDark').addEventListener('click', () => setDarkMode(!(document.documentElement.classList.contains('dark'))));
+
+    let page=0, size=10, lastPage=0;
+
+    async function load(){
+      const params = new URLSearchParams();
+      const branch = qs('#branch').value; if (branch) params.set('branch', branch);
+      const q = qs('#search').value; if (q) params.set('q', q);
+      params.set('minBacklogs', qs('#minBack').value || '0');
+      params.set('maxBacklogs', qs('#maxBack').value || '64');
+      params.set('page', page); params.set('size', size);
+      const data = await api('/api/students?'+params.toString());
+      lastPage = data.totalPages-1;
+      qs('#pageInfo').textContent = `Page ${data.number+1} of ${data.totalPages}`;
+      const tbody = qs('#tbody'); tbody.innerHTML = '';
+      data.content.forEach(s => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${s.rollNo}</td>
+          <td>${s.name}</td>
+          <td>${s.branch}</td>
+          <td>${s.cgpa?.toFixed?.(2) ?? s.cgpa}</td>
+          <td>${s.totalBacklogs}</td>
+          <td class="text-right space-x-2">
+            <a class="text-blue-600 underline" href="./student-details.html?id=${s.id}">View</a>
+            <button class="text-red-600 underline" data-del="${s.id}">Delete</button>
+          </td>`;
+        tbody.appendChild(tr);
+      });
+      qsa('[data-del]').forEach(btn=>btn.addEventListener('click', async (e)=>{
+        const id = e.target.getAttribute('data-del');
+        if(confirm('Delete this student?')){ await api(`/api/students/${id}`, { method:'DELETE' }); load(); }
+      }));
+    }
+
+    qs('#apply').addEventListener('click', ()=>{ page=0; load(); });
+    qs('#prev').addEventListener('click', ()=>{ if(page>0){ page--; load(); }});
+    qs('#next').addEventListener('click', ()=>{ if(page<lastPage){ page++; load(); }});
+
+    qs('#bulkFile').addEventListener('change', async (e)=>{
+      const file = e.target.files[0]; if(!file) return;
+      const form = new FormData(); form.append('file', file);
+      const res = await fetch('http://localhost:8080/api/students/bulk-upload', { method:'POST', body: form });
+      if(!res.ok){ alert('Upload failed'); return; }
+      const data = await res.json();
+      alert(`Created: ${data.created}, Updated: ${data.updated}, Errors: ${data.errors.length}`);
+      load();
+    });
+
+    qs('#exportCsv').addEventListener('click', async ()=>{
+      const params = new URLSearchParams(); params.set('size', 1000);
+      const data = await api('/api/students?'+params.toString());
+      const rows = [['roll_no','name','branch','cgpa','total_backlogs','cleared_backlogs']]
+        .concat(data.content.map(s=>[s.rollNo,s.name,s.branch,s.cgpa,s.totalBacklogs,s.clearedBacklogs]));
+      const csv = rows.map(r=>r.join(',')).join('\n');
+      downloadBlob('students.csv', csv);
+    });
+
+    qs('#addStudentBtn').addEventListener('click', async ()=>{
+      const rollNo = prompt('Roll No?'); if(!rollNo) return;
+      const name = prompt('Name?'); if(!name) return;
+      const branch = prompt('Branch (e.g., CSE)?'); if(!branch) return;
+      const cgpa = parseFloat(prompt('CGPA?')||'0');
+      const totalBacklogs = parseInt(prompt('Active Backlogs?')||'0');
+      const clearedBacklogs = parseInt(prompt('Cleared Backlogs?')||'0');
+      await api('/api/students', { method:'POST', body: JSON.stringify({ rollNo,name,branch,cgpa,totalBacklogs,clearedBacklogs })});
+      load();
+    });
+
+    load();
+  </script>
+</body>
+</html>
