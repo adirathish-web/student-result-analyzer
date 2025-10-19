@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Student Result Analyzer - Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="h-full bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100">
+  <div class="max-w-7xl mx-auto p-6 space-y-6">
+    <header class="flex justify-between items-center">
+      <h1 class="text-2xl font-bold">Student Result Analyzer</h1>
+      <div class="space-x-2">
+        <button id="toggleDark" class="btn btn-secondary">Toggle Dark</button>
+        <a href="./login.html" class="btn btn-primary">Login</a>
+      </div>
+    </header>
+
+    <section id="stats" class="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div class="card"><div class="text-sm">Total Students</div><div id="totalStudents" class="text-2xl font-bold">-</div></div>
+      <div class="card"><div class="text-sm">Total Passed</div><div id="totalPassed" class="text-2xl font-bold">-</div></div>
+      <div class="card"><div class="text-sm">Active Backlogs</div><div id="totalBacklogs" class="text-2xl font-bold">-</div></div>
+      <div class="card"><div class="text-sm">Average CGPA</div><div id="avgCgpa" class="text-2xl font-bold">-</div></div>
+    </section>
+
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div class="card col-span-2">
+        <h2 class="font-semibold mb-2">Average CGPA by Branch</h2>
+        <canvas id="branchCgpa"></canvas>
+      </div>
+      <div class="card">
+        <h2 class="font-semibold mb-2">Pass vs Fail</h2>
+        <canvas id="passFail"></canvas>
+      </div>
+    </section>
+
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div class="card col-span-2">
+        <h2 class="font-semibold mb-2">Semester-wise Performance Trends</h2>
+        <canvas id="trendChart"></canvas>
+      </div>
+      <div class="card">
+        <h2 class="font-semibold mb-2">Top 5 Students</h2>
+        <ul id="topStudents" class="space-y-2"></ul>
+      </div>
+    </section>
+
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div class="card">
+        <h2 class="font-semibold mb-2">Quick Actions</h2>
+        <div class="grid grid-cols-2 gap-2">
+          <a href="./students.html" class="btn btn-primary text-center">Students List</a>
+          <a href="./ranklist.html" class="btn btn-primary text-center">Ranklist</a>
+          <a href="#" class="btn btn-secondary text-center" onclick="alert('Use Students page for bulk upload')">Bulk Upload</a>
+          <a href="#" class="btn btn-secondary text-center" onclick="alert('Analytics already on this page')">Detailed Analytics</a>
+        </div>
+      </div>
+      <div class="card col-span-2">
+        <h2 class="font-semibold mb-2">Recent Uploads by Teachers</h2>
+        <ul id="recentUploads" class="space-y-2"></ul>
+      </div>
+    </section>
+  </div>
+
+  <script type="module">
+    import { api, qs, initDarkMode, setDarkMode, renderBarChart, renderPieChart, renderLineChart, formatNumber } from './js/main.js';
+
+    initDarkMode();
+    qs('#toggleDark').addEventListener('click', () => {
+      const enabled = !(document.documentElement.classList.contains('dark'));
+      setDarkMode(enabled);
+    });
+
+    async function loadOverall(){
+      const o = await api('/api/analytics/overall');
+      qs('#totalStudents').textContent = formatNumber(o.totalStudents);
+      qs('#totalPassed').textContent = formatNumber(o.totalPassed);
+      qs('#totalBacklogs').textContent = formatNumber(o.totalBacklogs);
+      qs('#avgCgpa').textContent = o.avgCgpa?.toFixed(2);
+    }
+
+    async function loadBranch(){
+      const data = await api('/api/analytics/branch');
+      const labels = data.map(d=>d.branch);
+      const cgpa = data.map(d=>d.avgCgpa);
+      renderBarChart(qs('#branchCgpa'), labels, cgpa);
+      const passed = data.reduce((a,b)=>a+(b.passRate||0),0)/ (data.length||1);
+      renderPieChart(qs('#passFail'), ['Pass','Fail'], [passed, 100-passed]);
+    }
+
+    async function loadTop(){
+      const top = await api('/api/analytics/top');
+      const ul = qs('#topStudents'); ul.innerHTML = '';
+      top.forEach(s => {
+        const li = document.createElement('li');
+        li.innerHTML = `<a class="text-blue-600 underline" href="./student-details.html?id=${s.id}">${s.name} (${s.rollNo})</a> - CGPA ${s.cgpa}`;
+        ul.appendChild(li);
+      });
+    }
+
+    async function loadTrends(){
+      const trends = await api('/api/analytics/trends');
+      const first = trends[0];
+      if (!first) return;
+      const labels = first.points.map(p=>`Sem ${p.semester}`);
+      const data = first.points.map(p=>p.avgSgpa);
+      renderLineChart(qs('#trendChart'), labels, data, 'Avg SGPA');
+    }
+
+    async function loadRecent(){
+      const logs = await api('/api/audit/logs?limit=5');
+      const ul = qs('#recentUploads'); ul.innerHTML = '';
+      logs.forEach(l => {
+        const li = document.createElement('li');
+        const ts = new Date(l.timestamp).toLocaleString();
+        li.textContent = `${ts} - ${l.performedBy}: ${l.action} (${l.description||''})`;
+        ul.appendChild(li);
+      });
+    }
+
+    loadOverall();
+    loadBranch();
+    loadTop();
+    loadTrends();
+    loadRecent();
+  </script>
+</body>
+</html>

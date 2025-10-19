@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Login - Student Result Analyzer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100">
+  <div class="min-h-screen flex items-center justify-center p-6">
+    <div class="card w-full max-w-md">
+      <h1 class="text-xl font-bold mb-4">Login</h1>
+      <div class="space-y-3">
+        <input id="username" class="input" placeholder="Username" />
+        <input id="password" type="password" class="input" placeholder="Password" />
+        <select id="role" class="input">
+          <option value="admin">Admin</option>
+          <option value="teacher">Teacher</option>
+          <option value="student">Student</option>
+        </select>
+        <button id="login" class="btn btn-primary w-full">Login</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { api, setAuth } from './js/main.js';
+
+    document.getElementById('login').addEventListener('click', async ()=>{
+      const username = document.getElementById('username').value;
+      const password = document.getElementById('password').value;
+      const role = document.getElementById('role').value;
+      try {
+        const res = await api('/api/auth/login', { method:'POST', body: JSON.stringify({ username, password, role }) });
+        setAuth(res);
+        window.location.href = './index.html';
+      } catch (e) {
+        alert('Login failed');
+      }
+    });
+  </script>
+</body>
+</html>
